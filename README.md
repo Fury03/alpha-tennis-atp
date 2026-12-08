@@ -9,22 +9,33 @@ signal, and how far is it from the market?"** It is not "how do I make money
 betting". The second question only becomes worth asking once the first one
 has a clear yes.
 
-## Results
+## Results (ATP main tour and Challengers, data through June 2026)
 
-The May 2026 prototype, run on 128,634 cleaned ATP main-tour and Challenger
-matches (2015–2026) and scored on the last 6 months, gave these numbers:
+130,076 cleaned matches from 2015 to 2026. Validation: Dec 2024 to Nov 2025.
+Test: 6,915 matches from Dec 2025 to June 2026, scored once.
 
-| metric | value |
-|---|---|
-| Brier score | 0.2179 (coin flip = 0.25) |
-| Log-loss | 0.6253 |
-| Favourite accuracy | 64.8% |
-| Calibration | close to the diagonal in every bin |
+| model | Brier | log-loss | accuracy |
+|---|---|---|---|
+| coin | 0.2500 | 0.6931 | 0.500 |
+| rank_logistic (ATP ranking only) | 0.2185 | 0.6271 | 0.649 |
+| elo_default (May 2026 settings: K 24/32, w 0.7) | 0.2180 | 0.6256 | 0.651 |
+| elo_overall_only (tuned K, no surface) | 0.2150 | 0.6203 | 0.660 |
+| **elo_surface (tuned: K 64/24, w 0.5)** | **0.2135** | **0.6153** | **0.661** |
 
-Those numbers have not yet been reproduced with this rebuilt code. Two of the
-fixes below (round ordering and the odds join) change the inputs, so expect
-small differences. The rebuilt harness also reports the baselines and the
-market price, which the prototype did not.
+What the table shows:
+
+- The May prototype's 0.2179 reproduces (0.2180). But with those settings
+  Elo was **no better than ATP rankings alone**.
+- Validation-tuned K values move the model clearly ahead of rankings. Most of
+  the gain comes from faster-moving overall ratings. The surface blend adds a
+  further 0.0015.
+- 12.9% of test matches involve a player with fewer than 10 prior matches.
+  Those predictions are close to 50/50.
+- **Not yet compared with the market.** The tennis-data.co.uk odds have not
+  been run through this version yet.
+
+Data came from a [Hugging Face mirror](https://huggingface.co/datasets/Aneeshers/tennis-sackmann-archive)
+of Sackmann's archive. The original GitHub repo returned 404 in December 2026.
 
 ## Model
 
@@ -115,8 +126,9 @@ python scripts/backtest.py --demo --tune
 With real data:
 
 ```bash
-# 1. Match results (gitignored; ~100 MB, not ours to redistribute)
-git clone https://github.com/JeffSackmann/tennis_atp data/tennis_atp
+# 1. Match results (gitignored, not ours to redistribute): download
+#    atp_matches_YYYY.csv and atp_matches_qual_chall_YYYY.csv into data/tennis_atp
+#    from the atp/ folder of huggingface.co/datasets/Aneeshers/tennis-sackmann-archive
 
 # 2. Odds: download yearly .xlsx files from tennis-data.co.uk/alldata.php
 python scripts/combine_odds.py data/odds/2025.xlsx data/odds/2026.xlsx \

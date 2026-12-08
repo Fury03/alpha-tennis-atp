@@ -29,10 +29,15 @@ DEFAULT_PARAMS = EloParams()
 
 # Small, deliberate grid searched on the VALIDATION window only.
 # Kept small on purpose: a big grid on a short window is how you overfit.
+#
+# History: the first grid (k_overall up to 32) chose its upper edge on real
+# ATP data, a sign the optimum was outside it, so the k_overall range was
+# widened. Validation still prefers the largest K, which suggests replacing
+# fixed K with a K that shrinks as a player's match count grows.
 TUNING_GRID = {
-    "k_overall": [16.0, 24.0, 32.0],
+    "k_overall": [24.0, 32.0, 48.0, 64.0],
     "k_surface": [24.0, 32.0, 48.0],
-    "surface_weight": [0.0, 0.5, 0.7, 0.9],
+    "surface_weight": [0.0, 0.3, 0.5, 0.7],
 }
 
 # Minimum edge over the vig-free market price to log a hypothetical bet.
