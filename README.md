@@ -9,33 +9,74 @@ signal, and how far is it from the market?"** It is not "how do I make money
 betting". The second question only becomes worth asking once the first one
 has a clear yes.
 
-## Results (ATP main tour and Challengers, data through June 2026)
+## Results (data through June 2026)
 
-130,076 cleaned matches from 2015 to 2026. Validation: Dec 2024 to Nov 2025.
-Test: 6,915 matches from Dec 2025 to June 2026, scored once.
+Each tour was tuned on its own validation window (Dec 2024 to Nov 2025), then
+scored once on its own test window (Dec 2025 to June 2026). Validation chose
+the same settings for both tours: K_overall 64, K_surface 24, surface weight 0.5.
 
-| model | Brier | log-loss | accuracy |
-|---|---|---|---|
-| coin | 0.2500 | 0.6931 | 0.500 |
-| rank_logistic (ATP ranking only) | 0.2185 | 0.6271 | 0.649 |
-| elo_default (May 2026 settings: K 24/32, w 0.7) | 0.2180 | 0.6256 | 0.651 |
-| elo_overall_only (tuned K, no surface) | 0.2150 | 0.6203 | 0.660 |
-| **elo_surface (tuned: K 64/24, w 0.5)** | **0.2135** | **0.6153** | **0.661** |
+### Model vs baselines, all test matches (lower Brier = better)
 
-What the table shows:
+| model | ATP (n = 6,915) | WTA (n = 3,967) |
+|---|---|---|
+| coin | 0.2500 | 0.2500 |
+| rank_logistic (ranking only) | 0.2185 | 0.2184 |
+| elo_default (May 2026 settings) | 0.2180 | 0.2142 |
+| elo_overall_only (no surface) | 0.2150 | 0.2134 |
+| **elo_surface (tuned)** | **0.2135** | **0.2102** |
 
-- The May prototype's 0.2179 reproduces (0.2180). But with those settings
-  Elo was **no better than ATP rankings alone**.
-- Validation-tuned K values move the model clearly ahead of rankings. Most of
-  the gain comes from faster-moving overall ratings. The surface blend adds a
-  further 0.0015.
-- 12.9% of test matches involve a player with fewer than 10 prior matches.
-  Those predictions are close to 50/50.
-- **Not yet compared with the market.** The tennis-data.co.uk odds have not
-  been run through this version yet.
+The May prototype's 0.2179 reproduces (0.2180). But with those settings it
+was **no better than ATP rankings alone**. Tuning on validation fixes that.
 
-Data came from a [Hugging Face mirror](https://huggingface.co/datasets/Aneeshers/tennis-sackmann-archive)
-of Sackmann's archive. The original GitHub repo returned 404 in December 2026.
+### Model vs the closing market (tour-level matches with odds)
+
+| | ATP (n = 1,215) | WTA (n = 1,133) |
+|---|---|---|
+| rank_logistic | 0.2175 | 0.2130 |
+| elo_surface | 0.2095 | 0.2021 |
+| **closing market (vig-free)** | **0.1975** | **0.1930** |
+
+**The market is clearly better than the model on both tours.** Betting the
+model at edge >= 3% with quarter-Kelly stakes:
+
+| odds taken | ATP bets, ROI (95% CI) | WTA bets, ROI (95% CI) |
+|---|---|---|
+| sharpest close (Pinnacle, then Betfair, then average) | 847, -7.2% (-16.1% to +2.1%) | 786, -4.7% (-13.6% to +4.4%) |
+| bookmaker average | 851, **-13.3% (-23.2% to -3.7%)** | 772, **-14.0% (-23.8% to -4.0%)** |
+
+At the prices a retail bettor actually gets, the losses are statistically
+clear. The ~+15% ROI from the May prototype's 30 bets was noise. Betfair
+prices are also shown before commission, so the real figures are worse.
+
+Odds source: tennis-data.co.uk stopped publishing Pinnacle prices in mid-
+January 2026, so most of the test window uses the Betfair Exchange close
+(`--book auto` falls back Pinnacle, then Betfair Exchange, then the bookmaker
+average). The results hold for each source separately (`--book BFE`,
+`--book Avg`). There are no odds for Challengers, WTA 125s or ITF events.
+
+### Men vs women
+
+![ATP vs WTA](docs/compare_tours.png)
+
+Full tables: [docs/compare_tours_report.md](docs/compare_tours_report.md).
+
+- **The women's tour is not "more random".** For the same pre-match Elo gap,
+  favourites win at nearly the same rate on both tours (left panel). WTA
+  Brier is slightly *lower* (like for like, best-of-3 tour-level and
+  Challenger/125 events: 0.2083 vs 0.2157, with overlapping 95% intervals)
+  because WTA matchups are more lopsided (mean |Elo gap| 132 vs 117), not
+  because outcomes are more predictable at the same gap.
+- **Rankings are a worse guide at the top of the women's game.** Elo's gain
+  over rankings is 0.024 at WTA Slams and 0.020 at WTA 1000s, against 0.004
+  and 0.013 for the men. That fits players returning from breaks on protected
+  or depressed rankings; Elo catches up faster.
+- **Best-of-5 is the most predictable format in tennis.** Men's Slam matches
+  score 0.1886, lower than anything else, but on only about 250 matches.
+- **In the betting universe the two tours are the same**: 250/500 Brier is
+  0.2170 for both.
+- **Calibration holds for both tours.**
+- Small samples per tier (Slams: about 240 matches each) mean tier-level
+  differences under about 0.02 are within noise.
 
 ## Model
 
@@ -105,19 +146,21 @@ alpha_tennis/          library code
   betting.py           vig removal, edge, Kelly, PnL, bootstrap CI
   metrics.py           Brier, log-loss, accuracy, calibration
   synthetic.py         fake data with known true probabilities
+  analysis.py          tier mapping and breakdowns for compare_tours
 scripts/
   backtest.py          the experiment: split, tune, compare, report
+  compare_tours.py     men vs women, like-for-like breakdowns
   save_ratings.py      train on all history, write ratings JSON
   predict_today.py     price upcoming matches against live Pinnacle odds
   combine_odds.py      merge yearly tennis-data spreadsheets
-tests/                 49 tests (pytest)
+tests/                 pytest suite
 ```
 
 ## Running it
 
 ```bash
 pip install -r requirements.txt
-pytest                                     # 49 tests, a few seconds
+pytest                                     # a few seconds
 
 # no data needed: the whole pipeline on synthetic matches
 python scripts/backtest.py --demo --tune
@@ -137,6 +180,11 @@ python scripts/combine_odds.py data/odds/2025.xlsx data/odds/2026.xlsx \
 # 3. Experiment
 python scripts/backtest.py --data-dir data/tennis_atp --odds data/odds_atp.csv \
     --val-months 12 --test-months 6 --tune --filter-levels
+
+# Women: same steps with --tour wta, data/tennis_wta (wta/ folder of the
+# mirror: wta_matches_YYYY.csv + wta_matches_qual_itf_YYYY.csv) and the
+# women's tennis-data files. Then compare:
+python scripts/compare_tours.py --atp-dir data/tennis_atp --wta-dir data/tennis_wta
 
 # 4. Live paper trading
 python scripts/save_ratings.py --params-from outputs/run_config.json
@@ -173,13 +221,15 @@ Additions:
 - Bootstrap confidence interval on backtest ROI
 - Ratings saved as JSON instead of pickle
 - Count of prior matches per player, to flag thin-history predictions
-- 49 tests, including tests that check for look-ahead and that tuning never
+- A pytest suite, including tests that check for look-ahead and that tuning never
   reads test data
 
 ## Known limitations
 
-- tennis-data.co.uk has no Challenger odds, so the market comparison covers
-  ATP main-tour rows only.
+- tennis-data.co.uk has no Challenger, WTA 125 or ITF odds, so the market
+  comparison covers tour-level main draws only.
+- Women's data drops ITF events below $60k, the equivalent of leaving out
+  men's Futures.
 - Closing odds only, so true closing-line value (price taken vs close) is not
   measurable yet. That needs live snapshots from `predict_today.py`.
 - Surface inference for live matches is a keyword list.
@@ -188,7 +238,9 @@ Additions:
 
 ## Next steps (one at a time, keep only what improves validation Brier)
 
-Recency decay, margin-of-victory K, Bo3 vs Bo5, isotonic calibration,
+The model is about 0.01 Brier behind the market on both tours. Candidates, in order:
+K that shrinks with match count (validation keeps choosing the largest K),
+margin of victory (games won), Bo3 vs Bo5, isotonic calibration, and
 rolling-origin cross-validation across several test windows.
 
 ## Data and references

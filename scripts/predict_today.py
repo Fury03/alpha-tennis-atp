@@ -139,7 +139,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tour", choices=["atp", "wta"], default="atp")
-    ap.add_argument("--ratings", default="outputs/ratings_atp.json")
+    ap.add_argument("--ratings", default=None, help="default: outputs/ratings_{tour}.json")
     ap.add_argument("--overrides", default="name_overrides.json")
     ap.add_argument("--edge", type=float, default=EDGE_THRESHOLD)
     ap.add_argument("--min-odds", type=float, default=1.30)
@@ -149,6 +149,7 @@ def main() -> None:
     ap.add_argument("--tz", default="Africa/Lagos")
     ap.add_argument("--out", default="outputs/today_predictions.csv")
     args = ap.parse_args()
+    args.ratings = args.ratings or f"outputs/ratings_{args.tour}.json"
 
     api_key = os.environ.get("ODDS_API_KEY")
     if not api_key:

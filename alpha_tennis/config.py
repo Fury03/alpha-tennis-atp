@@ -50,6 +50,18 @@ KELLY_FRAC = 0.25
 # Grand Slams (G) and Masters (M) are too sharply priced; D/F are noisy.
 ALLOWED_BETTING_LEVELS = frozenset({"A", "C"})
 
+# Per-tour versions. Sackmann's WTA level codes: G = Slam, PM = 1000,
+# P = 500, I = 250, C = WTA 125; numbers are ITF prize money in $k.
+BETTING_LEVELS = {"atp": frozenset({"A", "C"}), "wta": frozenset({"I", "C"})}
+
+# Second-tier file per tour: Challengers + qualifying (ATP) or
+# ITF + WTA 125 + qualifying (WTA).
+LOWER_TIER_FILE = {"atp": "qual_chall", "wta": "qual_itf"}
+
+# ITF events below this prize level ($k) are dropped, the women's equivalent
+# of leaving out men's Futures: weak fields, thin data, no real market.
+MIN_ITF_LEVEL = 60
+
 # Carpet is rare in modern tennis; treat it as hard.
 SURFACE_MAP = {"Hard": "hard", "Clay": "clay", "Grass": "grass", "Carpet": "hard"}
 SURFACES = ("hard", "clay", "grass")

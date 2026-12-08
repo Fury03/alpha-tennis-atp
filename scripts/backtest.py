@@ -30,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from alpha_tennis.backtest import assign_splits, blend_probability, tune, walk_forward
 from alpha_tennis.baselines import RankLogistic, rank_feature
 from alpha_tennis.betting import compute_edges, summarize_bets
-from alpha_tennis.config import ALLOWED_BETTING_LEVELS, DEFAULT_PARAMS, EDGE_THRESHOLD, EloParams
+from alpha_tennis.config import BETTING_LEVELS, DEFAULT_PARAMS, EDGE_THRESHOLD, EloParams
 from alpha_tennis.data import clean_matches, load_sackmann, symmetrize
 from alpha_tennis.metrics import calibration_plot, score_all
 from alpha_tennis.odds import attach_odds, load_odds
@@ -49,21 +49,24 @@ def main() -> None:
     ap.add_argument("--tour", choices=["atp", "wta"], default="atp")
     ap.add_argument("--start", type=int, default=2015)
     ap.add_argument("--end", type=int, default=2026)
-    ap.add_argument("--data-dir", default="data/tennis_atp")
+    ap.add_argument("--data-dir", default=None, help="default: data/tennis_{tour}")
     ap.add_argument("--no-challengers", action="store_true",
                     help="Skip *_qual_chall_* files")
     ap.add_argument("--odds", default=None, help="Combined tennis-data odds CSV")
+    ap.add_argument("--book", default="auto",
+                    help="Odds source: auto (Pinnacle > Betfair Exchange > average), PS, BFE, Avg, B365, Max")
     ap.add_argument("--val-months", type=int, default=12)
     ap.add_argument("--test-months", type=int, default=6)
     ap.add_argument("--tune", action="store_true",
                     help="Grid-search hyperparameters on the validation window")
     ap.add_argument("--filter-levels", action="store_true",
-                    help="Score only ATP 250/500 and Challenger rows")
+                    help="Score only the betting universe: ATP 250/500 + Challengers, or WTA 250 + 125")
     ap.add_argument("--edge", type=float, default=EDGE_THRESHOLD)
     ap.add_argument("--out-dir", default="outputs")
     ap.add_argument("--demo", action="store_true", help="Use synthetic data")
     args = ap.parse_args()
 
+    args.data_dir = args.data_dir or f"data/tennis_{args.tour}"
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -77,7 +80,7 @@ def main() -> None:
     else:
         raw = load_sackmann(args.tour, range(args.start, args.end + 1), args.data_dir,
                             include_qual_chall=not args.no_challengers)
-        odds = load_odds(args.odds) if args.odds else None
+        odds = load_odds(args.odds, args.book) if args.odds else None
 
     matches = symmetrize(clean_matches(raw))
     matches["split"] = assign_splits(matches["tourney_date"], args.val_months, args.test_months)
@@ -90,7 +93,7 @@ def main() -> None:
 
     score_rows = matches["split"].isin(["val", "test"])
     if args.filter_levels and "tourney_level" in matches.columns:
-        score_rows &= matches["tourney_level"].isin(ALLOWED_BETTING_LEVELS)
+        score_rows &= matches["tourney_level"].isin(BETTING_LEVELS[args.tour])
     val_mask = (score_rows & (matches["split"] == "val")).to_numpy()
     test_mask = (score_rows & (matches["split"] == "test")).to_numpy()
 
@@ -147,9 +150,11 @@ def main() -> None:
         if has_odds.any():
             sub = test[has_odds].copy()
             ia, ib = 1 / sub["odds_a"], 1 / sub["odds_b"]
-            sub["market_pinnacle"] = ia / (ia + ib)
-            test.loc[has_odds, "market_pinnacle"] = sub["market_pinnacle"]
-            cmp_odds = build_comparison(sub, models + ["market_pinnacle"])
+            sub["market"] = ia / (ia + ib)
+            test.loc[has_odds, "market"] = sub["market"]
+            print("[odds] sources used: " + ", ".join(
+                f"{k}={v:,}" for k, v in sub["odds_source"].value_counts().items()))
+            cmp_odds = build_comparison(sub, models + ["market"])
             cmp_odds.insert(0, "subset", "test_with_odds")
             comparison = pd.concat([comparison, cmp_odds], ignore_index=True)
 
@@ -169,7 +174,7 @@ def main() -> None:
               f"matches (rating still near start value).")
 
     if bets_summary is not None:
-        print("\nHYPOTHETICAL BETS (elo_surface vs vig-free Pinnacle close, "
+        print("\nHYPOTHETICAL BETS (elo_surface vs vig-free closing market, "
               f"edge >= {args.edge:.0%}, quarter-Kelly)")
         for k, v in bets_summary.items():
             print(f"  {k:<13} {v:.4f}" if isinstance(v, float) else f"  {k:<13} {v}")
@@ -177,7 +182,7 @@ def main() -> None:
         if lo is not None and lo <= 0 <= hi:
             print("  VERDICT: 95% interval for ROI includes 0, so no edge is demonstrated.")
         if bets_summary.get("n_bets", 0) < 500:
-            print("  NOTE: under 500 bets. Read Brier vs market_pinnacle above instead.")
+            print("  NOTE: under 500 bets. Read Brier vs market above instead.")
 
     calibration_plot(test["elo_surface"], test["a_won"], out / "calibration.png",
                      title="Calibration: surface Elo, test window")

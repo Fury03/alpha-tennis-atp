@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .config import PANDEMIC_END, PANDEMIC_START, ROUND_ORDER
+from .config import LOWER_TIER_FILE, MIN_ITF_LEVEL, PANDEMIC_END, PANDEMIC_START, ROUND_ORDER
 
 REQUIRED_COLUMNS = ["tourney_date", "winner_name", "loser_name", "surface"]
 
@@ -17,13 +17,15 @@ def load_sackmann(tour: str = "atp",
                   data_dir: str | Path = ".",
                   include_qual_chall: bool = True,
                   verbose: bool = True) -> pd.DataFrame:
-    """Load per-year Sackmann CSVs: main tour plus (by default) qual_chall.
+    """Load per-year Sackmann CSVs: main tour plus (by default) the second
+    tier: qual_chall for ATP, qual_itf for WTA.
 
-    Futures are deliberately excluded: noisy data and no liquid betting market.
+    Men's Futures and women's ITF events below MIN_ITF_LEVEL are excluded:
+    noisy data and no liquid betting market.
     """
     patterns = [f"{tour}_matches_{{y}}.csv"]
     if include_qual_chall:
-        patterns.append(f"{tour}_matches_qual_chall_{{y}}.csv")
+        patterns.append(f"{tour}_matches_{LOWER_TIER_FILE.get(tour, 'qual_chall')}_{{y}}.csv")
 
     frames = []
     for y in years:
@@ -40,7 +42,18 @@ def load_sackmann(tour: str = "atp",
     df = pd.concat(frames, ignore_index=True)
     df["tourney_date"] = pd.to_datetime(df["tourney_date"].astype(str),
                                         format="%Y%m%d", errors="coerce")
+    df = drop_small_itf(df)
     return df.drop_duplicates(subset=["tourney_date", "winner_name", "loser_name"])
+
+
+def drop_small_itf(df: pd.DataFrame, min_level: int = MIN_ITF_LEVEL) -> pd.DataFrame:
+    """Drop ITF events whose prize level (numeric tourney_level, e.g. '15',
+    '25', '50+H') is below min_level. Letter levels are kept."""
+    if "tourney_level" not in df.columns:
+        return df
+    prize = pd.to_numeric(df["tourney_level"].astype(str).str.extract(r"^(\d+)")[0],
+                          errors="coerce")
+    return df[~(prize < min_level)]
 
 
 def clean_matches(matches: pd.DataFrame, verbose: bool = True) -> pd.DataFrame:

@@ -13,16 +13,35 @@ import pandas as pd
 from .config import ODDS_DATE_WINDOW_AFTER, ODDS_DATE_WINDOW_BEFORE
 
 
-def load_odds(path: str | Path, winner_col: str = "PSW",
-              loser_col: str = "PSL") -> pd.DataFrame:
+# Preference order for book="auto". tennis-data stopped publishing Pinnacle
+# (PS) in mid-January 2026; Betfair Exchange (BFE) is the sharpest source
+# left after that, and Avg (mean across bookmakers) is always present.
+BOOK_PRIORITY = ("PS", "BFE", "Avg")
+
+
+def load_odds(path: str | Path, book: str = "auto") -> pd.DataFrame:
     """Load a combined tennis-data CSV (see scripts/combine_odds.py).
 
-    PSW/PSL are Pinnacle closing odds. Use B365W/B365L or AvgW/AvgL as a
-    fallback when Pinnacle is missing.
+    book: column prefix ("PS" = Pinnacle, "BFE" = Betfair Exchange,
+    "Avg" = bookmaker average, "B365", "Max"), or "auto" to take, per match,
+    the first of BOOK_PRIORITY that has both prices. Adds odds_winner,
+    odds_loser and odds_source.
     """
     df = pd.read_csv(path)
     df["Date"] = parse_dates(df["Date"])
-    df = df.rename(columns={winner_col: "odds_winner", loser_col: "odds_loser"})
+    books = BOOK_PRIORITY if book == "auto" else (book,)
+    df["odds_winner"] = np.nan
+    df["odds_loser"] = np.nan
+    df["odds_source"] = None
+    for b in books:
+        w, l = f"{b}W", f"{b}L"
+        if w not in df.columns or l not in df.columns:
+            continue
+        ow, ol = pd.to_numeric(df[w], errors="coerce"), pd.to_numeric(df[l], errors="coerce")
+        take = df["odds_winner"].isna() & ow.notna() & ol.notna() & (ow > 1) & (ol > 1)
+        df.loc[take, "odds_winner"] = ow[take]
+        df.loc[take, "odds_loser"] = ol[take]
+        df.loc[take, "odds_source"] = b
     return df.dropna(subset=["Date", "Winner", "Loser"])
 
 
@@ -98,15 +117,18 @@ def attach_odds(log: pd.DataFrame, odds: pd.DataFrame, verbose: bool = True) -> 
     the May odds test only produced 30 bets.
     """
     index: dict[str, dict] = {"full": defaultdict(list), "short": defaultdict(list)}
-    for date, w, l, ow, ol in zip(odds["Date"], odds["Winner"], odds["Loser"],
-                                  odds["odds_winner"], odds["odds_loser"]):
+    src_col = odds["odds_source"] if "odds_source" in odds.columns else [None] * len(odds)
+    for date, w, l, ow, ol, src in zip(odds["Date"], odds["Winner"], odds["Loser"],
+                                       odds["odds_winner"], odds["odds_loser"], src_col):
+        if pd.isna(ow) or pd.isna(ol):
+            continue
         kw, kl = name_keys(w), name_keys(l)
         if not kw or not kl:
             continue
         for i, kind in enumerate(("full", "short")):
-            index[kind][frozenset((kw[i], kl[i]))].append((date, kw[i], ow, ol))
+            index[kind][frozenset((kw[i], kl[i]))].append((date, kw[i], ow, ol, src))
 
-    odds_a, odds_b = [], []
+    odds_a, odds_b, sources = [], [], []
     for date, a, b in zip(log["date"], log["player_a"], log["player_b"]):
         ka, kb = name_keys(a), name_keys(b)
         hit = None
@@ -118,14 +140,16 @@ def attach_odds(log: pd.DataFrame, odds: pd.DataFrame, verbose: bool = True) -> 
                          if date - ODDS_DATE_WINDOW_BEFORE <= c[0] <= date + ODDS_DATE_WINDOW_AFTER]
                 if cands:
                     c = min(cands, key=lambda c: abs(c[0] - date))
-                    hit = (c[2], c[3]) if c[1] == ka[i] else (c[3], c[2])
+                    hit = ((c[2], c[3]) if c[1] == ka[i] else (c[3], c[2])) + (c[4],)
                     break
         odds_a.append(hit[0] if hit else np.nan)
         odds_b.append(hit[1] if hit else np.nan)
+        sources.append(hit[2] if hit else None)
 
     out = log.copy()
     out["odds_a"] = odds_a
     out["odds_b"] = odds_b
+    out["odds_source"] = sources
     if verbose and len(out):
         n = int(out["odds_a"].notna().sum())
         print(f"[odds] matched {n:,}/{len(out):,} rows ({n / len(out):.1%})")

@@ -29,11 +29,13 @@ def main() -> None:
     ap.add_argument("--tour", choices=["atp", "wta"], default="atp")
     ap.add_argument("--start", type=int, default=2015)
     ap.add_argument("--end", type=int, default=2026)
-    ap.add_argument("--data-dir", default="data/tennis_atp")
+    ap.add_argument("--data-dir", default=None, help="default: data/tennis_{tour}")
     ap.add_argument("--params-from", default=None,
                     help="run_config.json written by backtest.py (uses chosen_params)")
-    ap.add_argument("--out", default="outputs/ratings_atp.json")
+    ap.add_argument("--out", default=None, help="default: outputs/ratings_{tour}.json")
     args = ap.parse_args()
+    args.data_dir = args.data_dir or f"data/tennis_{args.tour}"
+    args.out = args.out or f"outputs/ratings_{args.tour}.json"
 
     params = DEFAULT_PARAMS
     if args.params_from:
