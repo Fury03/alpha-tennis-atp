@@ -1,0 +1,9 @@
+[project]
+name = "alpha-tennis"
+version = "0.2.0"
+description = "Surface-weighted tennis Elo with honest out-of-sample evaluation"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

@@ -1,0 +1,9 @@
+data/
+outputs/
+*.pkl
+*.xlsx
+__pycache__/
+.pytest_cache/
+.venv/
+.env
+name_overrides.json
